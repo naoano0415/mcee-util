@@ -67,7 +67,7 @@ except Exception:
 
 
 APP_NAME = "MCEE Util"
-APP_VERSION = "1.0.0"
+APP_VERSION = "1.0.1"
 
 # GitHub Releases 更新確認用。自動置き換えは行わず、Releasesページへ誘導します。
 UPDATE_REPO = "naoano0415/mcee-util"
@@ -540,17 +540,96 @@ def create_default_skins_json():
     }
 
 
+def migrate_legacy_skin_textures(pack_dir: Path):
+    """旧構成の skins フォルダ内のPNGをパックルートへ安全に移行します。"""
+    pack_dir = Path(pack_dir)
+    legacy_dir = pack_dir / "skins"
+    if not legacy_dir.is_dir():
+        return 0
+
+    skins_json_path = pack_dir / "skins.json"
+    data = None
+    try:
+        loaded = json.loads(skins_json_path.read_text(encoding="utf-8-sig"))
+        if isinstance(loaded, dict):
+            data = loaded
+    except Exception:
+        pass
+
+    moved_count = 0
+    changes = {}
+    png_files = sorted(
+        path for path in legacy_dir.rglob("*")
+        if path.is_file() and path.suffix.lower() == ".png"
+    )
+    for source in png_files:
+        relative = source.relative_to(legacy_dir).as_posix()
+        destination_name = source.name
+        destination = pack_dir / destination_name
+
+        if destination.exists():
+            try:
+                same = (
+                    destination.stat().st_size == source.stat().st_size
+                    and hashlib.sha256(destination.read_bytes()).digest()
+                    == hashlib.sha256(source.read_bytes()).digest()
+                )
+            except Exception:
+                same = False
+            if same:
+                source.unlink()
+            else:
+                counter = 1
+                while destination.exists():
+                    destination_name = f"{source.stem}_{counter}{source.suffix}"
+                    destination = pack_dir / destination_name
+                    counter += 1
+                shutil.move(str(source), str(destination))
+        else:
+            shutil.move(str(source), str(destination))
+
+        moved_count += 1
+        changes[f"skins/{relative}"] = destination_name
+        changes[relative] = destination_name
+        changes[source.name] = destination_name
+
+    if data is not None:
+        changed = False
+        for skin in data.get("skins", []):
+            if not isinstance(skin, dict):
+                continue
+            texture = str(skin.get("texture", "")).replace("\\", "/")
+            new_texture = changes.get(texture)
+            if new_texture and skin.get("texture") != new_texture:
+                skin["texture"] = new_texture
+                changed = True
+        if changed:
+            skins_json_path.write_text(
+                json.dumps(data, ensure_ascii=False, indent=2),
+                encoding="utf-8",
+            )
+
+    directories = sorted(
+        (path for path in legacy_dir.rglob("*") if path.is_dir()),
+        key=lambda path: len(path.parts),
+        reverse=True,
+    )
+    for directory in directories:
+        try:
+            directory.rmdir()
+        except OSError:
+            pass
+    try:
+        legacy_dir.rmdir()
+    except OSError:
+        pass
+    return moved_count
+
+
 def ensure_custom_skin_pack():
-    """
-    CustomSkin パックのフォルダ構成を確認し、無いものは自動生成します。
-    - CustomSkin/                (フォルダ)
-    - CustomSkin/manifest.json
-    - CustomSkin/skins.json
-    - CustomSkin/skins/          (フォルダ)
-    """
+    """CustomSkinパックを用意し、旧配置のPNGをルートへ自動移行します。"""
     pack_dir = get_custom_skin_pack_dir()
     ensure_dir(pack_dir)
-    ensure_dir(pack_dir / "skins")
 
     manifest_path = pack_dir / "manifest.json"
     if not manifest_path.exists():
@@ -562,8 +641,8 @@ def ensure_custom_skin_pack():
         with open(skins_json_path, "w", encoding="utf-8") as f:
             json.dump(create_default_skins_json(), f, ensure_ascii=False, indent=2)
 
+    migrate_legacy_skin_textures(pack_dir)
     return pack_dir
-
 
 def load_skins_json():
     """
@@ -599,18 +678,16 @@ def add_skin_to_pack(png_path: Path, display_name=None, geometry="geometry.human
     geometry: Steve標準腕=geometry.humanoid.custom / Alex細腕=geometry.humanoid.customSlim
     """
     pack_dir = ensure_custom_skin_pack()
-    skins_dir = pack_dir / "skins"
-    ensure_dir(skins_dir)
 
     skin_base_name = display_name if display_name else png_path.stem
     safe_name = sanitize_folder_name(str(skin_base_name))
 
     dest_filename = f"{safe_name}.png"
-    dest_path = skins_dir / dest_filename
+    dest_path = pack_dir / dest_filename
     counter = 1
     while dest_path.exists():
         dest_filename = f"{safe_name}_{counter}.png"
-        dest_path = skins_dir / dest_filename
+        dest_path = pack_dir / dest_filename
         counter += 1
 
     shutil.copyfile(str(png_path), str(dest_path))
@@ -642,7 +719,7 @@ def remove_skin_from_pack(texture_filename: str):
     data["skins"] = new_skins
     save_skins_json(data)
 
-    png_path = pack_dir / "skins" / texture_filename
+    png_path = pack_dir / texture_filename
     if png_path.exists():
         png_path.unlink()
 
@@ -2321,7 +2398,7 @@ def show_associated_import_complete_dialog(root, title, summary, details):
     result = {"open_main": False}
 
     dialog = tk.Toplevel(root)
-    dialog.title(title)
+    dialog.title(tr(title))
     dialog.geometry("520x320")
     dialog.resizable(False, False)
     dialog.transient(root)
@@ -2341,7 +2418,7 @@ def show_associated_import_complete_dialog(root, title, summary, details):
     yscroll.config(command=text.yview)
     text.pack(side="left", fill="both", expand=True)
     yscroll.pack(side="right", fill="y")
-    text.insert("1.0", details or "詳細はありません。")
+    text.insert("1.0", tr(details or "詳細はありません。"))
     text.configure(state="disabled")
 
     buttons = ttk.Frame(frame)
@@ -2472,7 +2549,7 @@ def ask_file_association_with_checkbox(root, config):
     result = {"answer": False, "dont_show": False}
 
     dialog = tk.Toplevel(root)
-    dialog.title("ファイル関連付け")
+    dialog.title(tr("ファイル関連付け"))
     dialog.resizable(False, False)
     dialog.transient(root)
     dialog.grab_set()
@@ -2483,7 +2560,7 @@ def ask_file_association_with_checkbox(root, config):
     ttk.Label(frame, text=tr('ファイル関連付けを設定しますか？'), font=(UI_FONT, 11, "bold")).pack(anchor="w")
     ttk.Label(
         frame,
-        text=(
+        text=tr(
             "MCEE Util を .mcpack / .mcaddon / .mcworld の既定アプリに設定すると、\n"
             "ファイルをダブルクリックしたときに、このアプリで直接読み込めます。\n\n"
             "設定は現在のユーザーにのみ保存され、管理者権限は不要です。"
@@ -3331,16 +3408,16 @@ class MCEEUtilApp:
             model_label = "Alex/細腕" if geometry == "geometry.humanoid.customSlim" else "Steve/標準"
             if q and q not in name.lower() and q not in texture.lower() and q not in model_label.lower():
                 continue
-            thumb = self._load_skin_face_thumbnail(pack_dir / "skins" / texture, size=44) if texture else None
+            thumb = self._load_skin_face_thumbnail(pack_dir / texture, size=44) if texture else None
             iid = f"skin_{idx}"
             if thumb is not None:
                 self._skin_thumb_images[iid] = thumb
             self.skin_tree.insert("", "end", iid=iid, image=thumb if thumb is not None else "", values=(name, model_label, texture))
             shown_count += 1
         if hasattr(self, "skin_count_label"):
-            self.skin_count_label.configure(text=f"{shown_count} / {total_count} 件")
+            self.skin_count_label.configure(text=tr(f"{shown_count} / {total_count} 件"))
         if shown_count == 0:
-            message = "検索条件に一致するスキンはありません" if q else "まだスキンがありません。［＋ 追加］から登録できます"
+            message = tr("検索条件に一致するスキンはありません" if q else "まだスキンがありません。［＋ 追加］から登録できます")
             self.skin_tree.insert("", "end", iid="__empty_skin", values=(message, ""), tags=("empty",))
         self.update_context_buttons(self.skin_tree, [self.skin_edit_button, self.skin_delete_button])
 
@@ -3393,7 +3470,7 @@ class MCEEUtilApp:
         """スキン表示名と腕幅モデルを取得します。現在値を反映した小さなダイアログを表示します。"""
         result = {"ok": False, "name": None, "geometry": None}
         dialog = tk.Toplevel(self.root)
-        dialog.title("スキン情報")
+        dialog.title(tr("スキン情報"))
         dialog.transient(self.root)
         dialog.resizable(False, False)
         dialog.configure(bg=self.colors["card_bg"])
@@ -3561,7 +3638,7 @@ class MCEEUtilApp:
         if not texture:
             self.show_error("スキンのテクスチャファイル名を取得できませんでした。")
             return
-        png_path = get_custom_skin_pack_dir() / "skins" / texture
+        png_path = get_custom_skin_pack_dir() / texture
         if not png_path.exists():
             self.show_error(f"PNGファイルが見つかりません。\n{png_path}")
             return
@@ -3613,7 +3690,7 @@ class MCEEUtilApp:
         toolbar_outer.pack(fill="x", padx=0, pady=(0, 6))
         title_area = ttk.Frame(toolbar, style="Toolbar.TFrame")
         title_area.pack(side="left", fill="x", expand=True)
-        ttk.Label(title_area, text=label_jp, style="CardHeading.TLabel").pack(anchor="w")
+        ttk.Label(title_area, text=tr(label_jp), style="CardHeading.TLabel").pack(anchor="w")
         ttk.Label(title_area, text=tr('.mcpack / .mcaddon の読み込み・削除・検索・編集'), style="CardSub.TLabel").pack(anchor="w")
         actions = ttk.Frame(toolbar, style="Toolbar.TFrame")
         actions.pack(side="right")
@@ -3688,9 +3765,9 @@ class MCEEUtilApp:
             shown_count += 1
         count_label = state.get("count_label")
         if count_label:
-            count_label.configure(text=f"{shown_count} / {len(packs)} 件")
+            count_label.configure(text=tr(f"{shown_count} / {len(packs)} 件"))
         if shown_count == 0:
-            message = "検索条件に一致するパックはありません" if q else "インストール済みのパックはありません"
+            message = tr("検索条件に一致するパックはありません" if q else "インストール済みのパックはありません")
             tree.insert("", "end", iid=f"__empty_{pack_kind}", values=(message, "", ""), tags=("empty",))
         self.update_context_buttons(tree, state.get("action_buttons"))
         self.update_pack_details(pack_kind)
@@ -3712,7 +3789,7 @@ class MCEEUtilApp:
         pack_dir = Path(selection[0])
         info = read_manifest_info(pack_dir)
         text = f"名前: {info.get('name')}    バージョン: {info.get('version')}    UUID: {info.get('uuid')}\nフォルダ: {pack_dir}"
-        label.configure(text=text)
+        label.configure(text=tr(text))
 
     def _selected_pack_dir(self, pack_kind):
         state = getattr(self, f"pack_state_{pack_kind}")
@@ -3727,14 +3804,14 @@ class MCEEUtilApp:
         """ネイティブのsimpledialogではなく、アプリの見た目に合わせた入力ダイアログを表示します。"""
         result = {"ok": False, "value": None}
         dialog = tk.Toplevel(self.root)
-        dialog.title(title)
+        dialog.title(tr(title))
         dialog.transient(self.root)
         dialog.resizable(False, False)
         dialog.configure(bg=self.colors["card_bg"])
 
         body = ttk.Frame(dialog, style="Surface.TFrame", padding=12)
         body.pack(fill="both", expand=True)
-        ttk.Label(body, text=label_text, style="CardSub.TLabel").pack(anchor="w")
+        ttk.Label(body, text=tr(label_text), style="CardSub.TLabel").pack(anchor="w")
         value_var = tk.StringVar(value=initial_value or "")
         entry = ttk.Entry(body, textvariable=value_var, font=(UI_FONT, 9), width=40)
         entry.pack(fill="x", pady=(4, 10))
@@ -3977,7 +4054,7 @@ class MCEEUtilApp:
         for index, item in enumerate(normalized):
             path = Path(item["texture_path"])
             size = get_image_size(path)
-            size_text = f"{size[0]} x {size[1]}" if size else "不明"
+            size_text = f"{size[0]} x {size[1]}" if size else tr("不明")
             values = (item.get("display_name") or path.stem, item.get("folder_name"), str(path), size_text)
             iid = str(index)
             tree.insert("", "end", iid=iid, values=values)
@@ -4004,7 +4081,7 @@ class MCEEUtilApp:
         path = Path(item["texture_path"])
         size = get_image_size(path)
         info = f"名前: {item.get('display_name')}\nサブパック: {item.get('folder_name')}\nサイズ: {size[0]} x {size[1]}" if size else f"名前: {item.get('display_name')}\nサブパック: {item.get('folder_name')}"
-        self.cape_preview_info.configure(text=info)
+        self.cape_preview_info.configure(text=tr(info))
         try:
             if HAS_PILLOW:
                 with Image.open(path) as img:
@@ -4212,9 +4289,9 @@ class MCEEUtilApp:
             tree.insert("", "end", iid=iid, image=thumb, values=(info["name"], info["folder_name"], info["modified"], info["size"]))
             shown_count += 1
         if self.world_state.get("count_label"):
-            self.world_state["count_label"].configure(text=f"{shown_count} / {len(worlds)} 件")
+            self.world_state["count_label"].configure(text=tr(f"{shown_count} / {len(worlds)} 件"))
         if shown_count == 0:
-            message = "検索条件に一致するワールドはありません" if q else "ワールドはありません。［＋ インポート］から追加できます"
+            message = tr("検索条件に一致するワールドはありません" if q else "ワールドはありません。［＋ インポート］から追加できます")
             tree.insert("", "end", iid="__empty_world", values=(message, "", "", ""), tags=("empty",))
         self.update_context_buttons(tree, self.world_state.get("action_buttons"))
         self.update_world_details()
@@ -4235,7 +4312,7 @@ class MCEEUtilApp:
         world_dir = Path(selection[0])
         name = read_world_name(world_dir)
         text = f"名前: {name}    フォルダ: {world_dir.name}\n場所: {world_dir}"
-        label.configure(text=text)
+        label.configure(text=tr(text))
 
     def _selected_world_dir(self):
         tree = self.world_state.get("tree")
@@ -4416,10 +4493,10 @@ class MCEEUtilApp:
 
     def _set_mcpedl_status(self, text):
         if hasattr(self, "mcpedl_status_label"):
-            self.mcpedl_status_label.configure(text=text)
+            self.mcpedl_status_label.configure(text=tr(text))
         if hasattr(self, "_progress_message_label") and self._progress_message_label is not None:
             try:
-                self._progress_message_label.configure(text=text)
+                self._progress_message_label.configure(text=tr(text))
             except Exception:
                 pass
 
@@ -4427,14 +4504,14 @@ class MCEEUtilApp:
         """小さな進行状況ポップアップを表示します。"""
         try:
             if getattr(self, "_progress_popup", None) is not None and self._progress_popup.winfo_exists():
-                self._progress_title_label.configure(text=title)
-                self._progress_message_label.configure(text=message)
+                self._progress_title_label.configure(text=tr(title))
+                self._progress_message_label.configure(text=tr(message))
                 return
         except Exception:
             pass
 
         popup = tk.Toplevel(self.root)
-        popup.title(title)
+        popup.title(tr(title))
         popup.transient(self.root)
         popup.resizable(False, False)
         popup.configure(bg=self.colors["card_bg"])
@@ -4442,9 +4519,9 @@ class MCEEUtilApp:
 
         frame = ttk.Frame(popup, style="Card.TFrame", padding=14)
         frame.pack(fill="both", expand=True)
-        self._progress_title_label = ttk.Label(frame, text=title, style="CardHeading.TLabel")
+        self._progress_title_label = ttk.Label(frame, text=tr(title), style="CardHeading.TLabel")
         self._progress_title_label.pack(anchor="w")
-        self._progress_message_label = ttk.Label(frame, text=message, style="CardSub.TLabel")
+        self._progress_message_label = ttk.Label(frame, text=tr(message), style="CardSub.TLabel")
         self._progress_message_label.pack(anchor="w", pady=(8, 0))
         bar = ttk.Progressbar(frame, mode="indeterminate", length=260)
         bar.pack(fill="x", pady=(12, 0))
@@ -4611,7 +4688,7 @@ class MCEEUtilApp:
                 f"評価: {rating.get('value', base_item.get('rating', ''))} ({rating.get('count', '')})\n\n"
                 f"{short_text(detail.get('content', ''), 520)}"
             )
-            self.mcpedl_detail_label.configure(text=detail_text)
+            self.mcpedl_detail_label.configure(text=tr(detail_text))
             self.fill_mcpedl_download_files(detail.get("list", []))
             self._set_mcpedl_status("詳細取得完了")
 
@@ -4908,7 +4985,7 @@ class MCEEUtilApp:
         for label_text, path_text in path_rows:
             row = ttk.Frame(info_frame, style="Surface.TFrame")
             row.pack(fill="x", pady=(8, 0))
-            ttk.Label(row, text=label_text, style="CardSub.TLabel", width=20).pack(side="left")
+            ttk.Label(row, text=tr(label_text), style="CardSub.TLabel", width=20).pack(side="left")
             # パスは選択・コピーしやすいように読み取り専用のEntryで表示する
             entry = ttk.Entry(row, font=(UI_FONT, 9))
             entry.insert(0, path_text)
@@ -4962,7 +5039,7 @@ class MCEEUtilApp:
         ]
         for value, label_text in theme_options:
             ttk.Radiobutton(
-                theme_frame, text=label_text, value=value, variable=self.theme_var,
+                theme_frame, text=tr(label_text), value=value, variable=self.theme_var,
                 command=lambda: self.safe_call(self.on_theme_changed),
             ).pack(anchor="w", pady=2)
 
