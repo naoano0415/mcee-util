@@ -423,6 +423,52 @@ def get_skin_packs_dir():
 def get_resource_packs_dir():
     return get_com_mojang_dir() / "resource_packs"
 
+def get_global_resource_packs_path():
+    """Minecraft Education のグローバルリソース設定ファイルを返します。"""
+    return get_com_mojang_dir() / "minecraftpe" / "global_resource_packs.json"
+
+def load_global_resource_packs():
+    """
+    global_resource_packs.json を読み込みます。
+    未作成の場合は空配列として扱い、壊れている場合は上書きせず例外にします。
+    """
+    path = get_global_resource_packs_path()
+    if not path.exists():
+        return []
+    data = read_json_with_fallback(path)
+    if not isinstance(data, list):
+        raise ValueError("global_resource_packs.json の形式が正しくありません（配列ではありません）。")
+    # 辞書以外の要素も勝手に消さないため、そのまま保持します。
+    return data
+
+def save_global_resource_packs(entries):
+    """既存ファイルをバックアップし、同一フォルダへ安全に置き換えて保存します。"""
+    if not isinstance(entries, list):
+        raise ValueError("保存するグローバルリソース設定が配列ではありません。")
+    path = get_global_resource_packs_path()
+    ensure_dir(path.parent)
+    backup_path = path.with_suffix(path.suffix + ".bak")
+    temp_path = path.with_suffix(path.suffix + ".tmp")
+    if path.exists():
+        shutil.copy2(path, backup_path)
+    try:
+        with open(temp_path, "w", encoding="utf-8", newline="\n") as f:
+            json.dump(entries, f, ensure_ascii=False, indent=2)
+            f.write("\n")
+            f.flush()
+            try:
+                os.fsync(f.fileno())
+            except OSError:
+                pass
+        os.replace(temp_path, path)
+    finally:
+        try:
+            if temp_path.exists():
+                temp_path.unlink()
+        except Exception:
+            pass
+    return path
+
 
 def get_behavior_packs_dir():
     return get_com_mojang_dir() / "behavior_packs"
@@ -3674,6 +3720,202 @@ class MCEEUtilApp:
         pack_dir = ensure_custom_skin_pack()
         open_folder_in_explorer(pack_dir)
 
+    # グローバルリソース管理
+    def open_global_resource_manager(self):
+        """有効/無効の2一覧で global_resource_packs.json を編集します。"""
+        try:
+            original_entries = load_global_resource_packs()
+        except Exception as e:
+            self.show_error(
+                "グローバルリソース設定を読み込めませんでした。現在のファイルは変更していません。\n\n"
+                f"{get_global_resource_packs_path()}\n\n{e}"
+            )
+            return
+
+        installed = list_packs_in_dir(get_resource_packs_dir())
+        installed_by_uuid = {}
+        for info in installed:
+            pack_uuid = str(info.get("uuid", "")).strip().lower()
+            if pack_uuid and pack_uuid != "不明":
+                installed_by_uuid[pack_uuid] = info
+
+        # 既存エントリは順番・未知フィールド・未検出パックも含め、そのまま保持します。
+        active_items = []
+        active_uuids = set()
+        for index, entry in enumerate(original_entries):
+            if isinstance(entry, dict):
+                pack_id = str(entry.get("pack_id", "")).strip()
+                info = installed_by_uuid.get(pack_id.lower()) if pack_id else None
+                name = info.get("name") if info else (pack_id or f"不明な設定 #{index + 1}")
+                version = entry.get("version", info.get("version") if info else "不明")
+                if pack_id:
+                    active_uuids.add(pack_id.lower())
+            else:
+                pack_id, info = "", None
+                name, version = f"不明な設定 #{index + 1}", "不明"
+            active_items.append({
+                "entry": entry, "had_original_entry": True, "pack_id": pack_id,
+                "info": info, "name": str(name), "version": version,
+            })
+
+        inactive_items = []
+        for info in installed:
+            pack_id = str(info.get("uuid", "")).strip()
+            if not pack_id or pack_id == "不明" or pack_id.lower() in active_uuids:
+                continue
+            inactive_items.append({
+                "entry": None, "had_original_entry": False, "pack_id": pack_id,
+                "info": info,
+                "name": str(info.get("name", info.get("folder", "不明"))),
+                "version": info.get("version", "不明"),
+            })
+        inactive_items.sort(key=lambda item: item["name"].casefold())
+
+        window = tk.Toplevel(self.root)
+        window.title(tr("グローバルリソース管理"))
+        window.transient(self.root)
+        window.configure(bg=self.colors["bg"])
+        apply_window_icon(window)
+
+        # 画面内に確実に収まる初期サイズ。最大化に頼らず、小さい画面でも操作可能にします。
+        window.update_idletasks()
+        screen_w = max(640, window.winfo_screenwidth())
+        screen_h = max(480, window.winfo_screenheight())
+        window_w = min(1080, max(600, screen_w - 40))
+        window_h = min(680, max(380, screen_h - 100))
+        pos_x = max(0, (screen_w - window_w) // 2)
+        pos_y = max(0, (screen_h - window_h) // 2)
+        window.geometry(f"{window_w}x{window_h}+{pos_x}+{pos_y}")
+        window.minsize(min(600, screen_w), min(380, screen_h))
+
+        def version_text(value):
+            if isinstance(value, list):
+                return ".".join(str(v) for v in value)
+            return str(value if value not in (None, "") else "不明")
+
+        def save_changes():
+            saved_entries = []
+            for item in active_items:
+                if item.get("had_original_entry"):
+                    saved_entries.append(item["entry"])
+                    continue
+                info = item.get("info") or {}
+                pack_id = item.get("pack_id") or str(info.get("uuid", "")).strip()
+                if not pack_id:
+                    continue
+                version = info.get("version", item.get("version", [1, 0, 0]))
+                if isinstance(version, str):
+                    parts = version.split(".")
+                    if parts and all(part.isdigit() for part in parts):
+                        version = [int(part) for part in parts]
+                saved_entries.append({"pack_id": pack_id, "version": version})
+            save_global_resource_packs(saved_entries)
+            messagebox.showinfo(
+                APP_NAME,
+                tr("保存しました。\n\n反映されない場合は体験版で設定を開いて閉じてください"),
+                parent=window,
+            )
+            window.destroy()
+
+        # メイン画面と同様、重要な操作は最上部のツールバーへ固定します。
+        toolbar = ttk.Frame(window, style="Card.TFrame", padding=(10, 7))
+        toolbar.pack(fill="x")
+        title_area = ttk.Frame(toolbar, style="Card.TFrame")
+        title_area.pack(side="left", fill="x", expand=True)
+        ttk.Label(title_area, text=tr("グローバルリソース管理"), style="Heading.TLabel").pack(anchor="w")
+        ttk.Label(
+            title_area, text=tr("選択したパックを矢印で移動し、保存してください。"),
+            style="Sub.TLabel",
+        ).pack(anchor="w")
+        self.create_button(toolbar, "保存", lambda: self.safe_call(save_changes), "accent", width=82).pack(side="right")
+        self.create_button(toolbar, "閉じる", window.destroy, "normal", width=72).pack(side="right", padx=(0, 6))
+
+        # 一覧だけが残り領域を使う、無駄の少ない3列レイアウトです。
+        body = ttk.Frame(window, style="Card.TFrame", padding=(8, 6, 8, 8))
+        body.pack(fill="both", expand=True)
+        body.columnconfigure(0, weight=1, uniform="pack_columns")
+        body.columnconfigure(1, weight=0)
+        body.columnconfigure(2, weight=1, uniform="pack_columns")
+        body.rowconfigure(1, weight=1)
+
+        active_title = ttk.Label(body, text="", style="Heading.TLabel")
+        inactive_title = ttk.Label(body, text="", style="Heading.TLabel")
+        active_title.grid(row=0, column=0, sticky="w", pady=(0, 4))
+        inactive_title.grid(row=0, column=2, sticky="w", pady=(0, 4))
+
+        def make_tree(column):
+            frame = ttk.Frame(body, style="Card.TFrame")
+            frame.grid(row=1, column=column, sticky="nsew")
+            frame.columnconfigure(0, weight=1)
+            frame.rowconfigure(0, weight=1)
+            tree = ttk.Treeview(
+                frame, columns=("name", "version"), show="headings",
+                selectmode="extended", height=8,
+            )
+            tree.heading("name", text=tr("パック名"))
+            tree.heading("version", text=tr("バージョン"))
+            tree.column("name", width=160, minwidth=70, anchor="w", stretch=True)
+            tree.column("version", width=74, minwidth=54, anchor="center", stretch=False)
+            y_scroll = ttk.Scrollbar(frame, orient="vertical", command=tree.yview)
+            x_scroll = ttk.Scrollbar(frame, orient="horizontal", command=tree.xview)
+            tree.configure(yscrollcommand=y_scroll.set, xscrollcommand=x_scroll.set)
+            tree.grid(row=0, column=0, sticky="nsew")
+            y_scroll.grid(row=0, column=1, sticky="ns")
+            x_scroll.grid(row=1, column=0, sticky="ew")
+            return tree
+
+        active_tree = make_tree(0)
+        inactive_tree = make_tree(2)
+        item_maps = {"active": {}, "inactive": {}}
+
+        def refresh_trees():
+            active_tree.delete(*active_tree.get_children())
+            inactive_tree.delete(*inactive_tree.get_children())
+            item_maps["active"].clear()
+            item_maps["inactive"].clear()
+            active_title.configure(text=f"{tr('有効化済み')}  ({len(active_items)})")
+            inactive_title.configure(text=f"{tr('無効')}  ({len(inactive_items)})")
+            for side, tree, items in (
+                ("active", active_tree, active_items),
+                ("inactive", inactive_tree, inactive_items),
+            ):
+                for index, item in enumerate(items):
+                    iid = f"{side}_{index}"
+                    item_maps[side][iid] = item
+                    suffix = "" if item.get("info") else "  (未検出)"
+                    tree.insert("", "end", iid=iid, values=(
+                        item["name"] + suffix, version_text(item["version"]),
+                    ))
+
+        def move_selected(source_tree, source_name, source_items, target_items):
+            selected = list(source_tree.selection())
+            moving = [item_maps[source_name][iid] for iid in selected if iid in item_maps[source_name]]
+            for item in moving:
+                if item in source_items:
+                    source_items.remove(item)
+                    target_items.append(item)
+            if moving:
+                refresh_trees()
+
+        controls = ttk.Frame(body, style="Card.TFrame", padding=(5, 0))
+        controls.grid(row=1, column=1, sticky="ns")
+        controls.rowconfigure(0, weight=1)
+        controls.rowconfigure(3, weight=1)
+        self.create_button(
+            controls, "→", lambda: move_selected(active_tree, "active", active_items, inactive_items),
+            "normal", width=42,
+        ).grid(row=1, column=0, pady=(0, 5))
+        self.create_button(
+            controls, "←", lambda: move_selected(inactive_tree, "inactive", inactive_items, active_items),
+            "accent", width=42,
+        ).grid(row=2, column=0)
+
+        active_tree.bind("<Double-1>", lambda e: move_selected(active_tree, "active", active_items, inactive_items))
+        inactive_tree.bind("<Double-1>", lambda e: move_selected(inactive_tree, "inactive", inactive_items, active_items))
+        window.bind("<Control-s>", lambda e: self.safe_call(save_changes))
+        window.bind("<Escape>", lambda e: window.destroy())
+        refresh_trees()
+
     # 2. & 3. リソースパック / ビヘイビアパック 共通タブ
     # 両タブはロジックがほぼ共通のため、pack_kind ("resource" / "behavior") を
     # パラメータとして受け取り、同じ構築関数を使い回します。
@@ -3702,6 +3944,12 @@ class MCEEUtilApp:
         delete_button = self.create_button(actions, "削除", lambda: self.safe_call(lambda: self.on_delete_pack(pack_kind)), "danger", width=62)
         delete_button.pack(side="left", padx=(12, 4))
         getattr(self, state_key)["action_buttons"] = [edit_button, export_button, delete_button]
+        if pack_kind == "resource":
+            self.create_button(
+                actions, "グローバル管理",
+                lambda: self.safe_call(self.open_global_resource_manager),
+                "normal", width=112,
+            ).pack(side="left", padx=(0, 4))
         self.create_button(actions, "更新", lambda: self.safe_call(lambda: self.refresh_pack_list(pack_kind)), "normal", width=62).pack(side="left", padx=(0, 4))
         self.create_button(actions, "フォルダ", lambda: self.safe_call(lambda: self.on_open_pack_folder(pack_kind)), "normal", width=72).pack(side="left")
 
@@ -4930,217 +5178,260 @@ class MCEEUtilApp:
 
     # 設定タブ
     def build_settings_tab(self, parent):
-        """設定タブのUIを構築します。パス表示とテーマ切り替えができます。"""
+        """設定を4つのカテゴリタブに分けて構築します。"""
+        header_outer, header = self.create_surface(parent, padding=(10, 8), radius=6, border_width=1)
+        header_outer.pack(fill="x", pady=(0, 6))
+        ttk.Label(header, text=tr("設定"), style="CardHeading.TLabel").pack(anchor="w")
+        ttk.Label(
+            header,
+            text=tr("表示、ダウンロード、更新、データ管理の設定をカテゴリ別に変更できます。"),
+            style="CardSub.TLabel",
+        ).pack(anchor="w", pady=(2, 0))
+
+        notebook = ttk.Notebook(parent, style="MCEE.TNotebook")
+        notebook.pack(fill="both", expand=True)
+        self.settings_notebook = notebook
+
+        general_tab = ttk.Frame(notebook, style="Card.TFrame", padding=8)
+        download_tab = ttk.Frame(notebook, style="Card.TFrame", padding=8)
+        update_tab = ttk.Frame(notebook, style="Card.TFrame", padding=8)
+        advanced_tab = ttk.Frame(notebook, style="Card.TFrame", padding=8)
+
+        notebook.add(general_tab, text=tr("一般"))
+        notebook.add(download_tab, text=tr("ダウンロード"))
+        notebook.add(update_tab, text=tr("アップデート"))
+        notebook.add(advanced_tab, text=tr("詳細・データ"))
+
+        self.build_general_settings_tab(general_tab)
+        self.build_download_settings_tab(download_tab)
+        self.build_update_settings_tab(update_tab)
+        advanced_content = self.create_scrollable_settings_area(advanced_tab)
+        self.build_advanced_settings_tab(advanced_content)
+
+    def create_settings_section(self, parent, title, description=""):
+        """設定タブで共通利用するカード状セクションを作ります。"""
+        card, frame = self.create_card(parent, padding=12, radius=6)
+        card.pack(fill="x", pady=(0, 8))
+        ttk.Label(frame, text=tr(title), style="CardHeading.TLabel").pack(anchor="w")
+        if description:
+            ttk.Label(
+                frame, text=tr(description), style="CardSub.TLabel",
+                justify="left", wraplength=760,
+            ).pack(anchor="w", pady=(3, 8))
+        return frame
+
+    def create_scrollable_settings_area(self, parent):
+        """内容が多い設定タブ用の縦スクロール領域を作ります。"""
         c = self.colors
+        container = ttk.Frame(parent, style="Card.TFrame")
+        container.pack(fill="both", expand=True)
+        canvas = tk.Canvas(container, bg=c["bg"], highlightthickness=0, bd=0)
+        scrollbar = ttk.Scrollbar(container, orient="vertical", command=canvas.yview)
+        content = ttk.Frame(canvas, style="Card.TFrame")
+        window_id = canvas.create_window((0, 0), window=content, anchor="nw")
+        canvas.configure(yscrollcommand=scrollbar.set)
+        content.bind("<Configure>", lambda e: canvas.configure(scrollregion=canvas.bbox("all")))
+        canvas.bind("<Configure>", lambda e: canvas.itemconfigure(window_id, width=e.width))
 
-        # 設定項目が増えても低解像度で見切れないよう、設定タブ全体をスクロール可能にします。
-        scroll_container = ttk.Frame(parent, style="Card.TFrame")
-        scroll_container.pack(fill="both", expand=True)
-        canvas = tk.Canvas(scroll_container, bg=c["bg"], highlightthickness=0, bd=0)
-        vscroll = ttk.Scrollbar(scroll_container, orient="vertical", command=canvas.yview)
-        canvas.configure(yscrollcommand=vscroll.set)
-        scroll_frame = ttk.Frame(canvas, style="Card.TFrame")
-        window_id = canvas.create_window((0, 0), window=scroll_frame, anchor="nw")
-
-        def _on_frame_configure(event=None):
-            canvas.configure(scrollregion=canvas.bbox("all"))
-
-        def _on_canvas_configure(event):
-            canvas.itemconfigure(window_id, width=event.width)
-
-        def _on_mousewheel(event):
-            # Windowsのマウスホイール。横スクロールではなく縦方向へ送ります。
+        def on_wheel(event):
             canvas.yview_scroll(int(-1 * (event.delta / 120)), "units")
 
-        scroll_frame.bind("<Configure>", _on_frame_configure)
-        canvas.bind("<Configure>", _on_canvas_configure)
-        canvas.bind("<Enter>", lambda e: canvas.bind_all("<MouseWheel>", _on_mousewheel))
+        canvas.bind("<Enter>", lambda e: canvas.bind_all("<MouseWheel>", on_wheel))
         canvas.bind("<Leave>", lambda e: canvas.unbind_all("<MouseWheel>"))
         canvas.pack(side="left", fill="both", expand=True)
-        vscroll.pack(side="right", fill="y")
-        parent = scroll_frame
+        scrollbar.pack(side="right", fill="y")
+        return content
 
-        info_card, info_frame = self.create_card(parent, padding=10, radius=6)
-        info_card.pack(fill="x", padx=0, pady=(0, 8))
+    def build_general_settings_tab(self, parent):
+        """言語、テーマ、確認ダイアログを構築します。"""
+        display = self.create_settings_section(parent, "表示", "アプリの表示言語と配色を変更します。")
 
-        ttk.Label(info_frame, text=tr('フォルダ情報'), style="CardHeading.TLabel").pack(anchor="w")
-
-        try:
-            com_mojang = str(get_com_mojang_dir())
-            skin_dir = str(get_skin_packs_dir())
-            resource_dir = str(get_resource_packs_dir())
-            behavior_dir = str(get_behavior_packs_dir())
-            worlds_dir = str(get_minecraft_worlds_dir())
-        except Exception as e:
-            com_mojang = skin_dir = resource_dir = behavior_dir = worlds_dir = f"取得できませんでした ({e})"
-
-        path_rows = [
-            ("com.mojang フォルダ", com_mojang),
-            ("スキンパック保存先", skin_dir),
-            ("リソースパック保存先", resource_dir),
-            ("ビヘイビアパック保存先", behavior_dir),
-            ("ワールド保存先", worlds_dir),
-        ]
-
-        for label_text, path_text in path_rows:
-            row = ttk.Frame(info_frame, style="Surface.TFrame")
-            row.pack(fill="x", pady=(8, 0))
-            ttk.Label(row, text=tr(label_text), style="CardSub.TLabel", width=20).pack(side="left")
-            # パスは選択・コピーしやすいように読み取り専用のEntryで表示する
-            entry = ttk.Entry(row, font=(UI_FONT, 9))
-            entry.insert(0, path_text)
-            entry.configure(state="readonly")
-            entry.pack(side="left", fill="x", expand=True, padx=(8, 0))
-
-        self.create_button(
-            info_frame, "config.json の保存場所を開く",
-            lambda: self.safe_call(self.on_open_config_folder),
-            "normal", width=190
-        ).pack(anchor="w", pady=(12, 0))
-        backup_row = ttk.Frame(info_frame, style="Surface.TFrame")
-        backup_row.pack(fill="x", pady=(8, 0))
-        self.create_button(backup_row, "バックアップ作成", lambda: self.safe_call(self.on_create_backup), "accent", width=130).pack(side="left", padx=(0, 6))
-        self.create_button(backup_row, "バックアップ復元", lambda: self.safe_call(self.on_restore_backup), "normal", width=130).pack(side="left")
-
-        # Language settings
-        language_card, language_frame = self.create_card(parent, padding=10, radius=6)
-        language_card.pack(fill="x", padx=0, pady=8)
-        ttk.Label(language_frame, text=tr("言語"), style="CardHeading.TLabel").pack(anchor="w")
-        ttk.Label(language_frame, text=tr("アプリで使用する表示言語を選択します。"), style="CardSub.TLabel").pack(anchor="w", pady=(4, 6))
+        language_row = ttk.Frame(display, style="Surface.TFrame")
+        language_row.pack(fill="x", pady=(0, 10))
+        ttk.Label(language_row, text=tr("言語"), style="CardSub.TLabel", width=18).pack(side="left")
         language_labels = {
             tr("システム設定に合わせる"): LANGUAGE_SYSTEM,
             "日本語": LANGUAGE_JAPANESE,
             "English": LANGUAGE_ENGLISH,
         }
         current_language = self.config.get("language", LANGUAGE_SYSTEM)
-        current_label = next((label for label, code in language_labels.items() if code == current_language), tr("システム設定に合わせる"))
+        current_label = next(
+            (label for label, code in language_labels.items() if code == current_language),
+            tr("システム設定に合わせる"),
+        )
         self.language_var = tk.StringVar(value=current_label)
-        language_combo = ttk.Combobox(language_frame, textvariable=self.language_var, values=list(language_labels.keys()), state="readonly", width=28)
-        language_combo.pack(anchor="w")
-        language_combo.bind("<<ComboboxSelected>>", lambda e: self.change_language(language_labels.get(self.language_var.get(), LANGUAGE_SYSTEM)))
+        language_combo = ttk.Combobox(
+            language_row, textvariable=self.language_var,
+            values=list(language_labels.keys()), state="readonly", width=28,
+        )
+        language_combo.pack(side="left")
+        language_combo.bind(
+            "<<ComboboxSelected>>",
+            lambda e: self.change_language(language_labels.get(self.language_var.get(), LANGUAGE_SYSTEM)),
+        )
 
-        # テーマ設定カード
-        theme_card, theme_frame = self.create_card(parent, padding=10, radius=6)
-        theme_card.pack(fill="x", padx=0, pady=8)
-
-        ttk.Label(theme_frame, text=tr('テーマ設定'), style="CardHeading.TLabel").pack(anchor="w")
-        ttk.Label(
-            theme_frame,
-            text=tr('お好みのテーマを選択してください。「システム設定に合わせる」を選ぶと、\\nWindowsのライト/ダーク設定を自動的に反映します。'),
-            style="CardSub.TLabel", justify="left"
-        ).pack(anchor="w", pady=(4, 8))
-
+        ttk.Label(display, text=tr("テーマ"), style="CardSub.TLabel").pack(anchor="w", pady=(0, 3))
         self.theme_var = tk.StringVar(value=self.config.get("theme", THEME_SYSTEM))
-
-        theme_options = [
+        theme_row = ttk.Frame(display, style="Surface.TFrame")
+        theme_row.pack(fill="x")
+        for value, label_text in (
             (THEME_LIGHT, "ライト"),
             (THEME_DARK, "ダーク"),
             (THEME_SYSTEM, "システム設定に合わせる"),
-        ]
-        for value, label_text in theme_options:
+        ):
             ttk.Radiobutton(
-                theme_frame, text=tr(label_text), value=value, variable=self.theme_var,
+                theme_row, text=tr(label_text), value=value, variable=self.theme_var,
                 command=lambda: self.safe_call(self.on_theme_changed),
-            ).pack(anchor="w", pady=2)
+            ).pack(side="left", padx=(0, 14))
 
-        # 確認ダイアログ設定
-        confirm_card, confirm_frame = self.create_card(parent, padding=10, radius=6)
-        confirm_card.pack(fill="x", padx=0, pady=8)
-        ttk.Label(confirm_frame, text=tr('確認ダイアログ'), style="CardHeading.TLabel").pack(anchor="w")
-        ttk.Label(
-            confirm_frame,
-            text=tr('削除・復元・インポート前プレビューなどの確認メッセージを表示するか選べます。'),
-            style="CardSub.TLabel", justify="left"
-        ).pack(anchor="w", pady=(4, 6))
+        operation = self.create_settings_section(parent, "操作", "確認メッセージなど、アプリの操作方法を設定します。")
         self.confirm_dialogs_var = tk.BooleanVar(value=bool(self.config.get("confirm_dialogs", True)))
         ttk.Checkbutton(
-            confirm_frame,
-            text=tr('確認ダイアログを表示する'),
+            operation, text=tr("確認ダイアログを表示する"),
             variable=self.confirm_dialogs_var,
             command=lambda: self.safe_call(self.on_confirm_dialogs_changed),
         ).pack(anchor="w")
-
-        # アップデート設定
-        update_card, update_frame = self.create_card(parent, padding=10, radius=6)
-        update_card.pack(fill="x", padx=0, pady=8)
-        ttk.Label(update_frame, text=tr('アップデート'), style="CardHeading.TLabel").pack(anchor="w")
         ttk.Label(
-            update_frame,
-            text=f"現在のバージョン: {APP_VERSION}\nGitHub Releases を確認し、新しい版があれば updater.exe 経由で更新できます。",
-            style="CardSub.TLabel", justify="left"
-        ).pack(anchor="w", pady=(4, 6))
-        update_opts = ttk.Frame(update_frame, style="Surface.TFrame")
-        update_opts.pack(fill="x")
-        self.check_updates_on_startup_var = tk.BooleanVar(value=bool(self.config.get("check_updates_on_startup", False)))
-        ttk.Checkbutton(
-            update_opts,
-            text=tr('起動時に更新を確認する'),
-            variable=self.check_updates_on_startup_var,
-            command=lambda: self.safe_call(self.on_update_settings_saved),
-        ).pack(side="left", padx=(0, 12))
-        self.include_prerelease_updates_var = tk.BooleanVar(value=bool(self.config.get("include_prerelease_updates", False)))
-        ttk.Checkbutton(
-            update_opts,
-            text=tr('プレリリースも対象にする'),
-            variable=self.include_prerelease_updates_var,
-            command=lambda: self.safe_call(self.on_update_settings_saved),
-        ).pack(side="left")
-        self.create_button(
-            update_frame, "更新を確認",
-            lambda: self.safe_call(lambda: self.on_check_for_updates(silent=False)),
-            "accent", width=120
-        ).pack(anchor="w", pady=(8, 0))
+            operation,
+            text=tr("削除、復元、インポート前の確認を省略したくない場合は有効にしてください。"),
+            style="CardSub.TLabel", wraplength=760,
+        ).pack(anchor="w", pady=(4, 0))
 
-        # MCPEDL ダウンロード設定
-        api_card, api_frame = self.create_card(parent, padding=10, radius=6)
-        api_card.pack(fill="x", padx=0, pady=8)
-        ttk.Label(api_frame, text=tr('MCPEDL ダウンロード設定'), style="CardHeading.TLabel").pack(anchor="w")
-        ttk.Label(api_frame, text=tr('保存先、自動インポート、接続方法を設定します。'), style="CardSub.TLabel", justify="left").pack(anchor="w", pady=(4, 6))
-        download_row = ttk.Frame(api_frame, style="Surface.TFrame")
-        download_row.pack(fill="x", pady=(8, 0))
-        ttk.Label(download_row, text=tr('保存先'), style="CardSub.TLabel", width=10).pack(side="left")
+    def build_download_settings_tab(self, parent):
+        """保存先、自動インポート、通信方法を構築します。"""
+        storage = self.create_settings_section(parent, "保存", "ダウンロードしたファイルの保存先と処理方法を設定します。")
+        row = ttk.Frame(storage, style="Surface.TFrame")
+        row.pack(fill="x")
+        ttk.Label(row, text=tr("保存先"), style="CardSub.TLabel", width=10).pack(side="left")
         self.download_dir_var = tk.StringVar(value=self.config.get("download_dir", "downloads"))
-        ttk.Entry(download_row, textvariable=self.download_dir_var, font=(UI_FONT, 9)).pack(side="left", fill="x", expand=True, padx=(0, 6))
+        ttk.Entry(row, textvariable=self.download_dir_var, font=(UI_FONT, 9)).pack(side="left", fill="x", expand=True, padx=(0, 6))
+
         def choose_download_dir():
-            selected = filedialog.askdirectory(title=tr("ダウンロード保存先を選択"), initialdir=str(get_downloads_dir(self.config)))
+            selected = filedialog.askdirectory(
+                title=tr("ダウンロード保存先を選択"),
+                initialdir=str(get_downloads_dir(self.config)),
+            )
             if selected:
                 self.download_dir_var.set(selected)
                 self.on_download_settings_saved()
                 self.show_toast("ダウンロード保存先を変更しました")
-        self.create_button(download_row, "参照", choose_download_dir, "normal", width=72).pack(side="left", padx=(0, 6))
-        self.create_button(download_row, "開く", lambda: self.safe_call(self.on_open_mcpedl_downloads_folder), "normal", width=62).pack(side="left")
+
+        self.create_button(row, "参照", choose_download_dir, "normal", width=72).pack(side="left", padx=(0, 6))
+        self.create_button(row, "開く", lambda: self.safe_call(self.on_open_mcpedl_downloads_folder), "normal", width=62).pack(side="left")
 
         self.auto_import_after_download_var = tk.BooleanVar(value=bool(self.config.get("auto_import_after_download", False)))
         ttk.Checkbutton(
-            api_frame,
-            text=tr('ダウンロード後に自動で読み込む'),
+            storage, text=tr("ダウンロード後に自動で読み込む"),
             variable=self.auto_import_after_download_var,
             command=lambda: self.safe_call(self.on_download_settings_saved),
-        ).pack(anchor="w", pady=(8, 0))
-        self.allow_insecure_download_ssl_var = tk.BooleanVar(value=bool(self.config.get("allow_insecure_download_ssl_fallback", True)))
-        ttk.Checkbutton(
-            api_frame,
-            text=tr('証明書を確認できない場合、検証なしで再試行する（非推奨）'),
-            variable=self.allow_insecure_download_ssl_var,
-            command=lambda: self.safe_call(self.on_download_settings_saved),
-        ).pack(anchor="w", pady=(4, 0))
+        ).pack(anchor="w", pady=(10, 0))
+
+        connection = self.create_settings_section(parent, "接続", "MCPEDLからファイルを取得するときの接続方法を設定します。")
         self.use_download_proxy_var = tk.BooleanVar(value=bool(self.config.get("use_download_proxy", True)))
         ttk.Checkbutton(
-            api_frame,
-            text=tr('プロキシモードを使用する（推奨・初期オン） sky-ymst.onrender.com'),
+            connection, text=tr("プロキシモードを使用する（推奨・初期オン） sky-ymst.onrender.com"),
             variable=self.use_download_proxy_var,
             command=lambda: self.safe_call(self.on_download_settings_saved),
+        ).pack(anchor="w")
+
+        self.allow_insecure_download_ssl_var = tk.BooleanVar(value=bool(self.config.get("allow_insecure_download_ssl_fallback", False)))
+        ttk.Checkbutton(
+            connection, text=tr("証明書を確認できない場合、検証なしで再試行する（非推奨）"),
+            variable=self.allow_insecure_download_ssl_var,
+            command=lambda: self.safe_call(self.on_download_settings_saved),
+        ).pack(anchor="w", pady=(8, 0))
+        ttk.Label(
+            connection,
+            text=tr("注意: 通常は無効のまま使用してください。有効にすると接続先の安全性を確認できない場合があります。"),
+            style="CardSub.TLabel", wraplength=760,
         ).pack(anchor="w", pady=(4, 0))
 
-        # アプリ情報
-        about_card, about_frame = self.create_card(parent, padding=10, radius=6)
-        about_card.pack(fill="x", padx=0, pady=8)
-        ttk.Label(about_frame, text=tr('アプリ情報'), style="CardHeading.TLabel").pack(anchor="w")
+    def build_update_settings_tab(self, parent):
+        """バージョン情報と更新確認設定を構築します。"""
+        info = self.create_settings_section(parent, "バージョン情報", "GitHub Releasesから新しいバージョンを確認します。")
         ttk.Label(
-            about_frame, text=f"{APP_NAME}  v{APP_VERSION}\n"
-                              "Minecraft Education Edition 専用のパック管理ツールです。",
-            style="CardSub.TLabel", justify="left"
-        ).pack(anchor="w", pady=(4, 0))
+            info,
+            text=f"{APP_NAME}  v{APP_VERSION}\nRepository: {UPDATE_REPO}",
+            style="CardSub.TLabel", justify="left",
+        ).pack(anchor="w")
+
+        settings = self.create_settings_section(parent, "更新確認", "更新を確認するタイミングと対象を設定します。")
+        self.check_updates_on_startup_var = tk.BooleanVar(value=bool(self.config.get("check_updates_on_startup", False)))
+        ttk.Checkbutton(
+            settings, text=tr("起動時に更新を確認する"),
+            variable=self.check_updates_on_startup_var,
+            command=lambda: self.safe_call(self.on_update_settings_saved),
+        ).pack(anchor="w")
+        self.include_prerelease_updates_var = tk.BooleanVar(value=bool(self.config.get("include_prerelease_updates", False)))
+        ttk.Checkbutton(
+            settings, text=tr("プレリリースも対象にする"),
+            variable=self.include_prerelease_updates_var,
+            command=lambda: self.safe_call(self.on_update_settings_saved),
+        ).pack(anchor="w", pady=(6, 0))
+        self.create_button(
+            settings, "更新を確認",
+            lambda: self.safe_call(lambda: self.on_check_for_updates(silent=False)),
+            "accent", width=120,
+        ).pack(anchor="w", pady=(12, 0))
+
+    def build_advanced_settings_tab(self, parent):
+        """Minecraftフォルダ、バックアップ、アプリ情報を構築します。"""
+        paths = self.create_settings_section(parent, "Minecraftデータフォルダ", "現在使用している保存場所を確認できます。")
+        try:
+            path_rows = [
+                ("com.mojang フォルダ", get_com_mojang_dir()),
+                ("スキンパック保存先", get_skin_packs_dir()),
+                ("リソースパック保存先", get_resource_packs_dir()),
+                ("ビヘイビアパック保存先", get_behavior_packs_dir()),
+                ("ワールド保存先", get_minecraft_worlds_dir()),
+            ]
+        except Exception as exc:
+            path_rows = [("Minecraftデータ", f"取得できませんでした ({exc})")]
+
+        for label_text, path_value in path_rows:
+            row = ttk.Frame(paths, style="Surface.TFrame")
+            row.pack(fill="x", pady=(6, 0))
+            ttk.Label(row, text=tr(label_text), style="CardSub.TLabel", width=20).pack(side="left")
+            entry = ttk.Entry(row, font=(UI_FONT, 9))
+            entry.insert(0, str(path_value))
+            entry.configure(state="readonly")
+            entry.pack(side="left", fill="x", expand=True, padx=(8, 6))
+            if isinstance(path_value, Path):
+                self.create_button(
+                    row, "開く",
+                    lambda p=path_value: self.safe_call(lambda: (ensure_dir(p), open_folder_in_explorer(p))),
+                    "normal", width=62,
+                ).pack(side="left")
+
+        backup = self.create_settings_section(parent, "バックアップと復元", "パックとワールドをまとめて保護・復元します。")
+        buttons = ttk.Frame(backup, style="Surface.TFrame")
+        buttons.pack(fill="x")
+        self.create_button(buttons, "バックアップ作成", lambda: self.safe_call(self.on_create_backup), "accent", width=130).pack(side="left", padx=(0, 6))
+        self.create_button(buttons, "バックアップ復元", lambda: self.safe_call(self.on_restore_backup), "normal", width=130).pack(side="left")
+        ttk.Label(
+            backup,
+            text=tr("復元すると、現在の対象フォルダはバックアップ内容で置き換えられます。"),
+            style="CardSub.TLabel",
+        ).pack(anchor="w", pady=(8, 0))
+
+        app_data = self.create_settings_section(parent, "アプリデータ", "設定ファイルやダウンロード保存場所を開きます。")
+        data_buttons = ttk.Frame(app_data, style="Surface.TFrame")
+        data_buttons.pack(fill="x")
+        self.create_button(
+            data_buttons, "config.json の保存場所を開く",
+            lambda: self.safe_call(self.on_open_config_folder), "normal", width=190,
+        ).pack(side="left", padx=(0, 6))
+        self.create_button(
+            data_buttons, "ダウンロード保存先を開く",
+            lambda: self.safe_call(self.on_open_mcpedl_downloads_folder), "normal", width=180,
+        ).pack(side="left")
+
+        about = self.create_settings_section(parent, "アプリ情報")
+        ttk.Label(
+            about,
+            text=f"{APP_NAME}  v{APP_VERSION}\nMinecraft Education Edition 専用のパック管理ツールです。",
+            style="CardSub.TLabel", justify="left",
+        ).pack(anchor="w")
 
     def on_update_settings_saved(self):
         """アップデート確認設定を保存します。"""
