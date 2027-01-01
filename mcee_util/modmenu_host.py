@@ -35,6 +35,8 @@ def run_host_action(dll_path: str | Path, action: str, payload: dict[str, Any] |
     env["EDUDLL_OPTION_HOST"] = "1"
     env["MCEE_MODMENU_HOST"] = "1"
     env["MCEE_MODMENU_API_VERSION"] = "3"
+    env["PYTHONUTF8"] = "1"
+    env["PYTHONIOENCODING"] = "utf-8"
 
     if getattr(sys, "frozen", False):
         cmd = [sys.executable, "--modmenu-host"]
@@ -42,7 +44,7 @@ def run_host_action(dll_path: str | Path, action: str, payload: dict[str, Any] |
         cmd = [sys.executable, "-m", "mcee_util.modmenu_host"]
 
     kwargs: dict[str, Any] = {
-        "input": json.dumps(req, ensure_ascii=False),
+        "input": json.dumps(req, ensure_ascii=True),
         "capture_output": True,
         "text": True,
         "encoding": "utf-8",
@@ -557,13 +559,22 @@ def _execute_in_process(req: dict[str, Any]) -> dict[str, Any]:
 
 
 def main() -> int:
+    # Ensure UTF-8 stdio on Japanese/non-UTF-8 Windows locales (CP932)
     try:
-        raw = sys.stdin.read()
+        if hasattr(sys.stdin, "reconfigure"):
+            sys.stdin.reconfigure(encoding="utf-8", errors="replace")
+        if hasattr(sys.stdout, "reconfigure"):
+            sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
+    try:
+        raw = sys.stdin.read() if sys.stdin else ""
         req = json.loads(raw) if raw.strip() else {}
         result = _execute_in_process(req)
     except Exception as exc:
         result = {"ok": False, "error": str(exc)}
-    sys.stdout.write(json.dumps(result, ensure_ascii=False))
+    # Use ensure_ascii=True so stdout JSON is pure ASCII and immune to CP932/console codepage corruption
+    sys.stdout.write(json.dumps(result, ensure_ascii=True))
     sys.stdout.flush()
     return 0
 

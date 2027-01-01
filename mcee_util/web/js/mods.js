@@ -407,6 +407,9 @@ MCEE.mods = {
 
     try {
       const res = await MCEE.api("inspect_mod_menu", fileName, true);
+      if (!res || res.ok === false) {
+        throw new Error((res && res.error) || "ModMenu ホストの実行に失敗しました");
+      }
       MCEE.mods.activeMenu = res;
       MCEE.mods.activeValues = {};
       MCEE.mods.activeTabId = null;
