@@ -1,0 +1,78 @@
+{
+  "schemaVersion": 2,
+  "name": "MCEE Util Mod Catalog",
+  "mods": [
+    {
+      "id": "appcustomizer",
+      "name": "AppCustomizer",
+      "author": "naoano0415",
+      "description": "Minecraft Education (UWP) のウィンドウタイトルやアイコン画像を自由にカスタマイズできる Mod です。ホットリロードと ModMenu API 設定画面に対応しています。",
+      "category": "UI / カスタマイズ",
+      "repo": "naoano0415/AppCustomizer",
+      "fileName": "AppCustomizer.dll",
+      "downloadUrl": "https://github.com/naoano0415/AppCustomizer/releases/latest/download/AppCustomizer.dll",
+      "homepage": "https://github.com/naoano0415/AppCustomizer",
+      "tags": ["ui", "icon", "title", "modmenu"]
+    },
+    {
+      "id": "4dskin",
+      "name": "4DSkin",
+      "author": "naoano0415",
+      "description": "UWP 版 Minecraft Education で外部の 4D スキンパック（skins.json / geometry.json / *.png）を読み込めるようにするリダイレクタ Mod です。persona/ フォルダに配置して使用します。",
+      "category": "見た目 / スキン",
+      "repo": "naoano0415/4DSkin",
+      "fileName": "4DSkin.dll",
+      "downloadUrl": "https://github.com/naoano0415/4DSkin/releases/latest/download/4DSkin.dll",
+      "homepage": "https://github.com/naoano0415/4DSkin",
+      "tags": ["skin", "4d", "persona"]
+    },
+    {
+      "id": "shaderloader",
+      "name": "ShaderLoader",
+      "author": "naoano0415",
+      "description": "shaders/ フォルダに配置したカスタムシェーダー（*.material.bin）だけをオーバーレイで差し替えて読み込めるようにする Mod です。",
+      "category": "グラフィック",
+      "repo": "naoano0415/ShaderLoader",
+      "fileName": "ShaderLoader.dll",
+      "downloadUrl": "https://github.com/naoano0415/ShaderLoader/releases/latest/download/ShaderLoader.dll",
+      "homepage": "https://github.com/naoano0415/ShaderLoader",
+      "tags": ["shader", "graphics", "material.bin"]
+    },
+    {
+      "id": "offhand",
+      "name": "Offhand",
+      "author": "naoano0415",
+      "description": "Minecraft Education (UWP) 向けのオフハンド機能 Mod（DLL）です。",
+      "category": "ゲームプレイ",
+      "repo": "naoano0415/Offhand",
+      "fileName": "Offhand.dll",
+      "downloadUrl": "https://github.com/naoano0415/Offhand/releases/latest/download/Offhand.dll",
+      "homepage": "https://github.com/naoano0415/Offhand",
+      "tags": ["gameplay", "offhand"]
+    },
+    {
+      "id": "autologinstep",
+      "name": "AutoLoginStep",
+      "author": "naoano0415",
+      "description": "Minecraft Education (UWP) 起動時のログイン手順を自動補助するヘルパー Mod です。",
+      "category": "ユーティリティ",
+      "repo": "naoano0415/AutoLoginStep",
+      "fileName": "AutoLoginStep.dll",
+      "downloadUrl": "https://github.com/naoano0415/AutoLoginStep/releases/latest/download/AutoLoginStep.dll",
+      "homepage": "https://github.com/naoano0415/AutoLoginStep",
+      "tags": ["utility", "login"]
+    },
+    {
+      "id": "horizon",
+      "name": "Horizon",
+      "author": "naoano0415",
+      "description": "Minecraft Education (UWP) 向けの DirectX 11/12 フック & ImGui HUD クライアント Mod です。",
+      "category": "クライアント / HUD",
+      "repo": "naoano0415/Horizon",
+      "fileName": "Horizon.dll",
+      "downloadUrl": "https://github.com/naoano0415/Horizon/releases/latest/download/Horizon.dll",
+      "homepage": "https://github.com/naoano0415/Horizon",
+      "tags": ["client", "hud", "imgui", "dx11", "dx12"]
+    }
+  ]
+}

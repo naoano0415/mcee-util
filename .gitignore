@@ -1,0 +1,29 @@
+# Python / Virtual Environment
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+
+# Build / Packaging outputs
+build/
+dist/
+.build_trash/
+*.spec.bak
+
+# Local runtime data & caches
+cache/
+config.json
+*.log
+
+# Local installed mods / user binaries
+mods/
+MCEE-Hub.zip
+mcee_util/__init__.zip
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

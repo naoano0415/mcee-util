@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="ja" data-theme="light">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MCEE Util - ファイル読み込み</title>
+  <link rel="stylesheet" href="styles/theme.css" />
+  <link rel="stylesheet" href="styles/layout.css" />
+  <style>
+    body { display: flex; flex-direction: column; padding: 14px; gap: 10px; }
+    .imp-title { font-size: 16px; font-weight: 700; }
+    .imp-list {
+      flex: 1;
+      overflow-y: auto;
+      background: var(--card-bg);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 10px 12px;
+      font-size: 12px;
+      white-space: pre-wrap;
+      line-height: 1.5;
+      user-select: text;
+    }
+    .imp-actions { display: flex; justify-content: flex-end; gap: 8px; }
+  </style>
+</head>
+<body>
+  <div class="imp-title" id="imp-title">関連付けファイル読み込み</div>
+  <div class="imp-list" id="imp-list">読み込み中...</div>
+  <div class="imp-actions" id="imp-actions"></div>
+
+  <script>
+    const titleEl = document.getElementById("imp-title");
+    const listEl = document.getElementById("imp-list");
+    const actionsEl = document.getElementById("imp-actions");
+
+    function apiCall(name, ...args) {
+      return window.pywebview.api[name](...args).then((res) => {
+        if (!res || !res.ok) throw new Error((res && res.error) || "エラーが発生しました");
+        return res.data;
+      });
+    }
+
+    function setButtons(defs) {
+      actionsEl.innerHTML = "";
+      for (const d of defs) {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "btn" + (d.kind === "accent" ? " btn-accent" : "");
+        b.textContent = d.label;
+        b.onclick = d.onClick;
+        actionsEl.appendChild(b);
+      }
+    }
+
+    async function runImport() {
+      titleEl.textContent = "読み込み中...";
+      listEl.textContent = "ファイルをインポートしています。しばらくお待ちください...";
+      setButtons([]);
+      try {
+        const res = await apiCall("run_import");
+        titleEl.textContent = res.errorCount
+          ? `完了しました（成功: ${res.okCount} / エラー: ${res.errorCount}）`
+          : `完了しました（成功: ${res.okCount}）`;
+        listEl.textContent = res.details || "詳細はありません。";
+        setButtons([
+          { label: "メイン画面を起動", kind: "accent", onClick: () => apiCall("close", true) },
+          { label: "閉じる", onClick: () => apiCall("close", false) },
+        ]);
+      } catch (e) {
+        titleEl.textContent = "エラーが発生しました";
+        listEl.textContent = e.message;
+        setButtons([{ label: "閉じる", onClick: () => apiCall("close", false) }]);
+      }
+    }
+
+    async function init() {
+      try {
+        const st = await apiCall("get_state");
+        document.documentElement.setAttribute("data-theme", st.theme.resolved);
+        if (st.error) {
+          titleEl.textContent = "読み込み前の確認でエラーが発生しました";
+          listEl.textContent = st.error;
+          setButtons([{ label: "閉じる", onClick: () => apiCall("close", false) }]);
+          return;
+        }
+        if (st.autoImport) {
+          await runImport();
+          return;
+        }
+        const lines = [`選択ファイル数: ${st.entries.length}`, "", "含まれる内容:"];
+        for (const e of st.entries) {
+          lines.push("", `ファイル: ${e.filename}`);
+          for (const it of e.items) {
+            const k = it.module_type === "resources" ? "リソース" : it.module_type === "data" ? "ビヘイビア" : it.module_type === "world" ? "ワールド" : it.module_type;
+            lines.push(`- [${k}] ${it.name}${it.version ? "  v" + it.version : ""}`);
+          }
+        }
+        titleEl.textContent = "関連付けから開かれたファイルを読み込みますか？";
+        listEl.textContent = lines.join("\n");
+        setButtons([
+          { label: "いいえ", onClick: () => apiCall("close", false) },
+          { label: "はい（読み込む）", kind: "accent", onClick: runImport },
+        ]);
+      } catch (e) {
+        titleEl.textContent = "初期化エラー";
+        listEl.textContent = e.message;
+        setButtons([{ label: "閉じる", onClick: () => apiCall("close", false) }]);
+      }
+    }
+
+    window.addEventListener("pywebviewready", init);
+  </script>
+</body>
+</html>

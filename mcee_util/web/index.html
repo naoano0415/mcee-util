@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="ja" data-theme="light">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MCEE Util</title>
+  <link rel="stylesheet" href="styles/theme.css" />
+  <link rel="stylesheet" href="styles/layout.css" />
+  <link rel="stylesheet" href="styles/pages.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar" id="sidebar">
+      <div class="sidebar-brand">
+        <img id="sidebar-logo" class="sidebar-logo" alt="" style="display:none;" />
+        <div id="sidebar-logo-fallback" class="sidebar-logo-fallback">&#xE8A5;</div>
+        <div class="sidebar-brand-text">
+          <div class="sidebar-title" id="sidebar-app-name">MCEE Util</div>
+          <div class="sidebar-subtitle">Minecraft Education</div>
+        </div>
+      </div>
+
+      <nav class="sidebar-nav" id="sidebar-nav"></nav>
+
+      <div class="sidebar-footer">
+        <div class="sidebar-edition" id="sidebar-edition">対象: UWP版</div>
+        <button class="sidebar-launch-btn" id="sidebar-launch-btn" type="button">
+          &#9654; <span class="sidebar-launch-label" data-tr="Minecraftを起動">Minecraftを起動</span>
+        </button>
+        <div class="sidebar-version" id="sidebar-version">v2.0.0</div>
+      </div>
+    </aside>
+
+    <main class="content-area">
+      <section id="tab-home" class="tab-panel active"></section>
+      <section id="tab-skin" class="tab-panel"></section>
+      <section id="tab-resource" class="tab-panel"></section>
+      <section id="tab-behavior" class="tab-panel"></section>
+      <section id="tab-world" class="tab-panel"></section>
+      <section id="tab-mods" class="tab-panel"></section>
+      <section id="tab-settings" class="tab-panel"></section>
+    </main>
+  </div>
+
+  <!-- Toast container -->
+  <div class="toast-container" id="toast-container"></div>
+
+  <!-- Generic modal -->
+  <div class="modal-backdrop" id="modal-backdrop">
+    <div class="modal" id="modal-box">
+      <div class="modal-header" id="modal-title"></div>
+      <div class="modal-body" id="modal-body"></div>
+      <div class="modal-footer" id="modal-footer"></div>
+    </div>
+  </div>
+
+  <!-- Progress modal -->
+  <div class="modal-backdrop" id="progress-backdrop">
+    <div class="modal" style="width: 340px;">
+      <div class="modal-header" id="progress-title">処理中</div>
+      <div class="modal-body">
+        <div id="progress-message" class="pre-text">読み込み中...</div>
+        <div class="progress-track">
+          <div id="progress-fill" class="progress-fill indeterminate"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Context menu -->
+  <div class="context-menu" id="context-menu"></div>
+
+  <script src="js/ui_helpers.js"></script>
+  <script src="js/home.js"></script>
+  <script src="js/packs.js"></script>
+  <script src="js/world.js"></script>
+  <script src="js/mods.js"></script>
+  <script src="js/settings.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
