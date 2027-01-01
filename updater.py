@@ -43,7 +43,7 @@ import zipfile
 from pathlib import Path, PurePosixPath
 from typing import Optional
 
-DEFAULT_REPO = "naoki747/mcee-util"
+DEFAULT_REPO = "naoano0415/mcee-util"
 DEFAULT_APP_EXE = "MCEE-Util.exe"
 DEFAULT_ASSET_TEMPLATE = "MCEE-Util-{version}-win-x64.zip"
 DEFAULT_USER_AGENT = "MCEE-Util-Updater/1.3"

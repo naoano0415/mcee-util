@@ -1138,7 +1138,7 @@ class MCEEApi:
         release = svc.get_latest_github_release(include_prerelease=include_pre)
         tag = str(release.get("tag_name", "")).strip()
         is_newer = svc.is_newer_version(svc.APP_VERSION, tag) if tag else False
-        has_asset = svc.release_has_expected_asset(release, tag) if is_newer else False
+        has_asset, _expected_asset = svc.release_has_expected_asset(release, tag) if is_newer else (False, "")
         has_updater = svc.find_updater_command() is not None
         return {
             "silent": silent,
