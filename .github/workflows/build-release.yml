@@ -47,7 +47,10 @@ jobs:
             throw "Invalid version format: $v (expected e.g. 2.0.1)"
           }
           # Sync APP_VERSION in mcee_util/services.py so the built EXE matches the release tag
-          uv run python -c "import re, pathlib; p = pathlib.Path('mcee_util/services.py'); t = p.read_text(encoding='utf-8'); t2 = re.sub(r'^APP_VERSION\s*=\s*[\x22\x27][^\x22\x27]+[\x22\x27]', f'APP_VERSION = \"$v\"', t, count=1, flags=re.M); p.write_text(t2, encoding='utf-8')"
+          $svcPath = "mcee_util/services.py"
+          $svcText = Get-Content -Path $svcPath -Raw -Encoding UTF8
+          $svcUpdated = [regex]::Replace($svcText, '(?m)^APP_VERSION\s*=\s*["''][^"'']+["'']', "APP_VERSION = `"$v`"", 1)
+          Set-Content -Path $svcPath -Value $svcUpdated -Encoding UTF8 -NoNewline
 
           # updater.py (normalize_version / build_download_url) & services.py (UPDATE_ASSET_TEMPLATE) require:
           #   tag_name = v<version>
