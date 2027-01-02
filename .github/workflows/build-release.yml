@@ -25,15 +25,22 @@ permissions:
 jobs:
   build:
     runs-on: windows-latest
+    env:
+      UV_PYTHON: '3.14'
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
       - name: Setup uv
         uses: astral-sh/setup-uv@v5
+        with:
+          python-version: '3.14'
 
       - name: Sync dependencies
-        run: uv sync
+        run: uv sync --frozen --python 3.14
+
+      - name: Check Python version
+        run: uv run python -c "import sys; print(sys.version); assert sys.version_info[:2] == (3, 14), f'Expected Python 3.14, got {sys.version}'"
 
       - name: Resolve and sync version
         id: ver
@@ -90,7 +97,7 @@ jobs:
           if (Test-Path $zipPath) { Remove-Item -Force $zipPath }
           Compress-Archive -Path "$pkgDir/*" -DestinationPath $zipPath -CompressionLevel Optimal
 
-          # Validate ZIP structure for updater.py
+          # Validate ZIP structure for updater.py and runtime assets
           uv run python -c "
           import zipfile, pathlib
           z = pathlib.Path(r'$zipPath')
@@ -99,7 +106,8 @@ jobs:
               names = set(zf.namelist())
               for req in ('MCEE-Util.exe', 'updater.exe', 'mcee_play.exe', 'mods_manifest.json'):
                   assert req in names, f'Missing {req} at ZIP root'
-              assert any(n.startswith('locales/') for n in names), 'Missing locales/'
+              for prefix in ('locales/', '_internal/_tcl_data/', '_internal/_tk_data/', '_internal/mcee_util/web/'):
+                  assert any(n.startswith(prefix) for n in names), f'Missing {prefix}'
           print('ZIP verified OK:', z.name, z.stat().st_size, 'bytes')
           "
 
