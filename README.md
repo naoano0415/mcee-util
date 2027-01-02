@@ -1,108 +1,168 @@
-# MCEE Util v2.0
+<div align="center">
 
-Windows 向けの **Minecraft Education Edition（UWP版 / x64版）** 用オールインワン管理ユーティリティです。  
-ランチャー、スキン・リソースパック・ビヘイビアパック・ワールド管理に加え、v2.0 では **WebView ベースのモダン UI** と **UWP版 DLL Mod ローダー & Fabric ModMenu 風 Mod 管理 UI（ModMenu API v3）** を搭載しました。
+<img src="docs/assets/icon.png" alt="MCEE Util" width="96" height="96" />
 
----
+# MCEE Util
 
-## 主な機能
+**The modern all-in-one launcher, content manager & DLL mod platform for Minecraft Education Edition on Windows.**
 
-- **ホーム / ランチャー**
-  - UWP版 / x64版 Minecraft Education の検出・切り替え・起動
-  - 最近のワールドをスライド表示するヒーローカードとクイック統計
-- **スキン / リソースパック / ビヘイビアパック管理**
-  - 一覧表示・検索・ソート・有効/無効・削除・フォルダ表示
-  - `.mcpack` / `.mcaddon` の関連付けインポート対応
-- **ワールド管理**
-  - ワールド一覧・インポート・エクスポート・サムネイル表示
-- **Mod 管理（v2.0 新機能）**
-  - **Fabric ModMenu 風の 2 カラム UI**（アイコンタイル付きリスト、検索・絞り込み・ソート `A-Z / Z-A / 有効順`、概要タブ／設定タブ切替、下部 `Mods フォルダを開く` / `+ DLL追加` バー）
-  - **ModMenu API v1 / v2 / v3** 対応の隔離ホスト実行（DLL ロック回避・クラッシュ分離）
-  - Mod カタログ検索・ワンクリックダウンロード・直接 URL ダウンロード・更新通知
-  - スタートメニュー / デスクトップ / タスクバー固定用ショートカット登録
-  - Mod 入り起動（`launch_minecraft_with_mods`）
-- **設定**
-  - ライト / ダークテーマ切替、言語切替（日本語 / 英語）、エディション設定、更新確認（`updater.exe` 連携）
+[![Latest Release](https://img.shields.io/github/v/release/naoano0415/mcee-util?style=for-the-badge&color=3b82f6&label=Release)](https://github.com/naoano0415/mcee-util/releases/latest)
+[![Platform](https://img.shields.io/badge/Platform-Windows%2010%20%2F%2011%20(x64)-0078D6?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/naoano0415/mcee-util/releases)
+[![Python](https://img.shields.io/badge/Python-3.14-3776AB?style=for-the-badge&logo=python&logoColor=white)](pyproject.toml)
+[![ModMenu API](https://img.shields.io/badge/ModMenu%20API-v1%20%7C%20v2%20%7C%20v3-10b981?style=for-the-badge)](docs/MODMENU_API_V3.md)
+[![License](https://img.shields.io/badge/License-MIT-f59e0b?style=for-the-badge)](LICENSE)
+
+[Features](#features) · [Quick Start](#quick-start) · [ModMenu API v3](#modmenu-api-v3) · [CLI Modes](#cli-modes) · [Development](#development--build)
+
+</div>
 
 ---
 
-## ModMenu API v3（Mod 開発者向け）
+**MCEE Util v2.0** brings a sleek **WebView2-powered desktop interface** to **Minecraft Education Edition (UWP & x64)** — combining a fast launcher, full pack & world management, and a **Fabric ModMenu–inspired DLL mod manager** with isolated **ModMenu API v3** hosting.
 
-UWP版 Minecraft Education 向け DLL Mod から、MCEE Util 上の設定画面を定義できます。  
-EducationDLL ModMenu API v1 / v2 と ABI 互換性を保ちつつ、JSON スキーマ・プリセット・コマンドブリッジ・カスタム HTML ブロックなどを拡張しています。
+## Features
 
-- ヘッダーファイル: [`include/edu_mod_api.h`](include/edu_mod_api.h)
-- 完全ドキュメント: [`docs/MODMENU_API_V3.md`](docs/MODMENU_API_V3.md)
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <h3>Launcher & Home</h3>
+      <ul>
+        <li>Auto-detect, switch between, and launch <strong>UWP</strong> and <strong>x64</strong> editions</li>
+        <li>Dynamic hero carousel showcasing your recent worlds</li>
+        <li>At-a-glance quick stats for installed content</li>
+      </ul>
+    </td>
+    <td width="50%" valign="top">
+      <h3>DLL Mod Manager <em>(New in v2.0)</em></h3>
+      <ul>
+        <li><strong>Fabric ModMenu–inspired</strong> two-column UI with icon tiles, search, filters, and sorting (<code>A–Z</code> / <code>Z–A</code> / enabled)</li>
+        <li>Tabbed <strong>Overview</strong> &amp; <strong>Settings</strong> panels with quick <em>Open Mods Folder</em> and <em>+ Add DLL</em> actions</li>
+        <li>Catalog discovery, one-click &amp; direct URL downloads, and update notifications</li>
+        <li>Launch directly with enabled mods &amp; create Desktop / Start Menu / Taskbar shortcuts</li>
+      </ul>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <h3>Packs &amp; Skins</h3>
+      <ul>
+        <li>Manage <strong>skin</strong>, <strong>resource</strong>, and <strong>behavior</strong> packs in one place</li>
+        <li>Search, sort, toggle, delete, and open pack folders instantly</li>
+        <li>File-association import for <code>.mcpack</code> and <code>.mcaddon</code> files</li>
+      </ul>
+    </td>
+    <td width="50%" valign="top">
+      <h3>Worlds &amp; Settings</h3>
+      <ul>
+        <li>Browse worlds with thumbnails, import, and export</li>
+        <li>Light &amp; Dark themes with bilingual UI (<strong>English / Japanese</strong>)</li>
+        <li>Built-in auto-updater powered by <code>updater.exe</code></li>
+      </ul>
+    </td>
+  </tr>
+</table>
 
 ---
 
-## インストール & 使い方（配布版）
+## ModMenu API v3
 
-1. [Releases](https://github.com/naoano0415/mcee-util/releases) から `MCEE-Util-v2.0.0-win-x64.zip` をダウンロードします。
-2. 任意のフォルダにすべて展開します。
-3. `MCEE-Util.exe` を起動します。
+Build rich, native settings UIs inside MCEE Util directly from your UWP Minecraft Education DLL mods.  
+**ModMenu API v3** preserves full ABI compatibility with EducationDLL **v1 / v2** while adding JSON schemas, presets, command bridges, and custom HTML blocks — all executed inside an **isolated subprocess host** to prevent DLL locks and isolate crashes.
 
-> **注意**: 配布 ZIP 内の `updater.exe`、`mcee_play.exe`、`locales/`、`_internal/` は `MCEE-Util.exe` と同じフォルダに置いたまま使用してください。
+| Resource | Path |
+| --- | --- |
+| C / C++ Header | [`include/edu_mod_api.h`](include/edu_mod_api.h) |
+| Full Specification & Reference | [`docs/MODMENU_API_V3.md`](docs/MODMENU_API_V3.md) |
 
 ---
 
-## 開発・ビルド方法
+## Quick Start
 
-### 動作要件
-- Windows 10 / 11 (x64)
-- Python 3.14+（または `.venv`）
-- 主要依存パッケージ: `pywebview`, `customtkinter`, `pillow`, `tkinterdnd2`, `pyinstaller`
+1. Download **`MCEE-Util-v2.0.0-win-x64.zip`** from [Releases](https://github.com/naoano0415/mcee-util/releases/latest).
+2. Extract the entire archive into any folder.
+3. Run **`MCEE-Util.exe`**.
 
-### ローカル起動
+> [!IMPORTANT]
+> Keep `updater.exe`, `mcee_play.exe`, `mods_manifest.json`, `locales/`, `dll/`, and `_internal/` in the same folder as `MCEE-Util.exe` for updates and mod features to work properly.
+
+---
+
+## CLI Modes
+
+`MCEE-Util.exe` (and `python main.py`) supports headless and power-user flags:
+
+| Flag | Description |
+| --- | --- |
+| `--launch-mods` | Directly launch UWP Minecraft Education with all enabled DLL mods |
+| `--silent` | Suppress interactive dialogs when combined with `--launch-mods` |
+| `--aumid <id>` | Override the target UWP `AppUserModelId` with `--launch-mods` |
+| `--modmenu-host` | Run the isolated ModMenu API v3 DLL host (JSON over stdin/stdout) |
+| `--tk` | Launch the legacy Tkinter / CustomTkinter UI (also via `MCEE_UI=tk`) |
+
+---
+
+## Development & Build
+
+### Prerequisites
+- **Windows 10 / 11 (x64)**
+- **Python 3.14.0** (official CPython with Tcl/Tk 8.6)
+- **[uv](https://docs.astral.sh/uv/)** (recommended) or `pip`
+- Core packages: `pywebview`, `customtkinter`, `pillow`, `tkinterdnd2`, `pyinstaller`
+
+> [!NOTE]
+> PyInstaller `6.21.0` currently requires a filesystem-based Tcl/Tk 8.6 installation (e.g., official CPython **3.14.0**). Newer Python builds on Windows bundle Tcl/Tk 9.0 inside `//zipfs:`, which causes `_tcl_data` collection to fail.
+
+### Run Locally
 
 ```powershell
-python main.py
+uv sync --frozen
+uv run python main.py
 ```
 
-### v2.0 リリースビルド（`MCEE-Util.spec`）
+### Build Release Binaries
 
 ```powershell
-.\.venv\Scripts\pyinstaller.exe --noconfirm --clean MCEE-Util.spec
+uv run python -m PyInstaller --noconfirm --clean updater.spec
+uv run python -m PyInstaller --noconfirm --clean MCEE-Util.spec
 ```
 
-ビルド成果物に以下を同梱して配布フォルダ / ZIP を作成します。
-
-- `dist/updater.exe`
-- `mcee_play.exe`
-- `locales/`（`MCEE-Util.spec` でもバンドル済み）
+Package `dist/MCEE-Util/` together with `dist/updater.exe`, `mcee_play.exe`, `mods_manifest.json`, `dll/`, and `locales/`.  
+Automated builds and releases are also available via the manual GitHub Actions workflow in [`.github/workflows/build-release.yml`](.github/workflows/build-release.yml).
 
 ---
 
-## ディレクトリ構成
+## Project Structure
 
 ```text
 .
-├── main.py                 # エントリポイント
-├── MCEE-Util.spec          # PyInstaller ビルド設定 (v2.0)
-├── build_release.py        # リリース補助スクリプト
-├── updater.py              # アップデーター
-├── mods_manifest.json      # ローカル Mod カタログ定義
+├── main.py                      # Application entry point & CLI dispatch
+├── MCEE-Util.spec               # PyInstaller spec for MCEE-Util.exe (v2.0)
+├── updater.spec                 # PyInstaller spec for updater.exe
+├── updater.py                   # Self-updater
+├── build_release.py             # Release packaging helper
+├── mods_manifest.json           # Local mod catalog definition
+├── .github/workflows/           # Manual CI build & release workflow
 ├── include/
-│   └── edu_mod_api.h       # ModMenu API v3 C/C++ ヘッダー
+│   └── edu_mod_api.h            # ModMenu API v3 C/C++ header
 ├── docs/
-│   └── MODMENU_API_V3.md   # ModMenu API v3 リファレンス
-├── locales/                # 多言語リソース (ja / en)
+│   └── MODMENU_API_V3.md        # ModMenu API v3 documentation
+├── locales/                     # Localization files (en / ja)
+├── dll/                         # Bundled runtime DLLs
 └── mcee_util/
-    ├── api.py              # WebView JS API ブリッジ
-    ├── mods.py             # DLL Mod ローダー & カタログ管理
-    ├── modmenu_host.py     # ModMenu API 隔離サブプロセスホスト
-    ├── services.py         # 設定・パス・テーマ・翻訳・起動ロジック
-    ├── web_app.py          # pywebview ウィンドウ構築
-    └── web/                # HTML / CSS / JS フロントエンド
+    ├── api.py                   # WebView JS API bridge
+    ├── mods.py                  # DLL mod loader & catalog manager
+    ├── modmenu_host.py          # Isolated ModMenu API subprocess host
+    ├── services.py              # Config, paths, themes, i18n & launch logic
+    ├── web_app.py               # pywebview window bootstrapper
+    └── web/                     # HTML / CSS / JS frontend
 ```
 
 ---
 
-## ライセンス
+## License
 
-このプロジェクトは [MIT License](LICENSE) の下で公開されています。
+Distributed under the [**MIT License**](LICENSE).
 
-## 免責事項
+## Disclaimer
 
-本ツールは Minecraft Education Edition の非公式コミュニティユーティリティです。  
-Mojang Studios / Microsoft とは一切関係ありません。Mod の導入・使用は自己責任で行ってください。
+MCEE Util is an unofficial community utility for Minecraft Education Edition and is **not affiliated with, endorsed by, or associated with Mojang Studios or Microsoft**. Use DLL mods at your own risk.
