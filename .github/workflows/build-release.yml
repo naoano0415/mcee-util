@@ -26,22 +26,22 @@ jobs:
   build:
     runs-on: windows-latest
     env:
-      UV_PYTHON: '3.14'
+      UV_PYTHON: '3.14.0'
       UV_PYTHON_PREFERENCE: 'only-system'
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Setup Python 3.14 (official CPython)
+      - name: Setup Python 3.14.0 (official CPython with Tcl/Tk 8.6)
         uses: actions/setup-python@v5
         with:
-          python-version: '3.14'
+          python-version: '3.14.0'
 
       - name: Setup uv
         uses: astral-sh/setup-uv@v5
 
       - name: Sync dependencies
-        run: uv sync --frozen --python 3.14
+        run: uv sync --frozen --python 3.14.0
 
       - name: Check Python and Tcl/Tk
         run: |
